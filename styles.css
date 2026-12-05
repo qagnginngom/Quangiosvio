@@ -249,10 +249,10 @@ body {
   color: var(--primary);
 }
 
-/* Grade Grid */
-.grade-grid {
+/* Grade / Stage Grid */
+.stage-grid {
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
+  grid-template-columns: repeat(3, 1fr);
   gap: 12px;
 }
 
@@ -293,6 +293,46 @@ body {
   font-weight: 700;
   opacity: 0.85;
   margin-top: 3px;
+}
+
+.term-selector {
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 2px dashed var(--border);
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.term-label {
+  font-weight: 800;
+  color: var(--text-muted);
+  font-size: 0.95rem;
+}
+
+.term-btn {
+  border: 2px solid var(--border);
+  background: #f8fafc;
+  border-radius: 999px;
+  padding: 8px 16px;
+  font-family: inherit;
+  font-size: 0.9rem;
+  font-weight: 800;
+  cursor: pointer;
+  color: var(--text-main);
+  transition: all 0.15s;
+}
+
+.term-btn:hover {
+  border-color: #93c5fd;
+  background: #eff6ff;
+}
+
+.term-btn.active {
+  background: #0f766e;
+  border-color: #115e59;
+  color: #fff;
 }
 
 /* Subject Grid */
@@ -504,6 +544,91 @@ body {
 .tf-false { background: #fef2f2; border-color: #fca5a5; color: #991b1b; }
 .tf-btn.correct { background: #dcfce7; border-color: var(--success); }
 .tf-btn.wrong { background: #fee2e2; border-color: var(--danger); }
+
+/* Progress & History Styles */
+.subject-progress-pill {
+  display: inline-block;
+  font-size: 0.82rem;
+  font-weight: 800;
+  color: #0f766e;
+  background: #ccfbf1;
+  padding: 4px 10px;
+  border-radius: 999px;
+  margin-bottom: 10px;
+}
+
+.round-card {
+  position: relative;
+}
+
+.round-card.completed {
+  border-color: #86efac;
+  background: linear-gradient(180deg, #f0fdf4 0%, #fff 65%);
+}
+
+.round-card.completed .btn-start-round {
+  background: #64748b;
+  box-shadow: 0 4px 0 #475569;
+}
+
+.round-card.next-up {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14);
+}
+
+.round-status-badge {
+  display: inline-block;
+  font-size: 0.8rem;
+  font-weight: 800;
+  padding: 4px 10px;
+  border-radius: 999px;
+  margin-bottom: 4px;
+}
+
+.round-status-badge.done {
+  background: #dcfce7;
+  color: #166534;
+}
+
+.round-status-badge.next {
+  background: #dbeafe;
+  color: #1e40af;
+}
+
+.history-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.history-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 12px 16px;
+  border-radius: var(--radius-sm);
+  background: #f8fafc;
+  border: 1px solid var(--border);
+  font-size: 0.92rem;
+}
+
+.btn-reset-link {
+  background: none;
+  border: 1px solid #fecaca;
+  color: #dc2626;
+  border-radius: 999px;
+  padding: 5px 12px;
+  font-family: inherit;
+  font-size: 0.82rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.btn-reset-link:hover {
+  background: #fef2f2;
+}
 
 .round-card {
   border: 2px solid var(--border);
@@ -880,7 +1005,7 @@ body {
 }
 
 @media (max-width: 860px) {
-  .grade-grid { grid-template-columns: repeat(3, 1fr); }
+  .stage-grid { grid-template-columns: repeat(2, 1fr); }
   .subject-grid { grid-template-columns: 1fr; }
   .rounds-grid { grid-template-columns: 1fr; }
   .match-grid { grid-template-columns: repeat(3, 1fr); }
@@ -889,7 +1014,7 @@ body {
 }
 
 @media (max-width: 520px) {
-  .grade-grid { grid-template-columns: repeat(2, 1fr); }
+  .stage-grid { grid-template-columns: 1fr; }
   .match-grid { grid-template-columns: repeat(2, 1fr); }
   .result-stats { grid-template-columns: 1fr; }
 }

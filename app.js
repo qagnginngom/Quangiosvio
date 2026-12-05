@@ -15,15 +15,19 @@
     truefalse: "Vòng 5: Đấu Trường Tốc Độ"
   };
 
-  // App State
+  const ROUND_ORDER = ["matching", "sorting", "fillblank", "quiz", "truefalse"];
+
+  // App State (Chuyên sâu Lớp 1 - 6 Chặng)
   const state = {
-    grade: 1,
+    stage: 1,
     subject: "math",
     mode: "matching",
     practiceMode: "exam",
     soundOn: true,
     totalStars: 0,
     bestStreak: 0,
+    progress: {},
+    history: [],
     game: null
   };
 
@@ -34,6 +38,12 @@
       if (typeof saved.totalStars === "number") state.totalStars = saved.totalStars;
       if (typeof saved.bestStreak === "number") state.bestStreak = saved.bestStreak;
       if (typeof saved.soundOn === "boolean") state.soundOn = saved.soundOn;
+
+      const prog = JSON.parse(localStorage.getItem("dtth_progress_v1") || "{}");
+      if (prog && typeof prog === "object") state.progress = prog;
+
+      const hist = JSON.parse(localStorage.getItem("dtth_history_v1") || "[]");
+      if (Array.isArray(hist)) state.history = hist;
     } catch (_) {
       // Ignore storage errors in restricted contexts
     }
@@ -49,7 +59,20 @@
           soundOn: state.soundOn
         })
       );
+      localStorage.setItem("dtth_progress_v1", JSON.stringify(state.progress));
+      localStorage.setItem("dtth_history_v1", JSON.stringify(state.history.slice(0, 20)));
     } catch (_) {}
+  }
+
+  function getProgressKey(stage, subject, mode) {
+    return `g1_s${stage}_${subject}_${mode}`;
+  }
+
+  function countCompletedRounds(stage, subject) {
+    return ROUND_ORDER.filter((m) => {
+      const rec = state.progress[getProgressKey(stage, subject, m)];
+      return rec && rec.completed;
+    }).length;
   }
 
   // Audio Synthesizer (Web Audio API)
@@ -111,7 +134,7 @@
     bestStreak: document.getElementById("bestStreak"),
     btnSound: document.getElementById("btnSound"),
     btnHome: document.getElementById("btnHome"),
-    gradeGrid: document.getElementById("gradeGrid"),
+    stageGrid: document.getElementById("stageGrid"),
     selectedGradeLabel: document.getElementById("selectedGradeLabel"),
     descMath: document.getElementById("descMath"),
     descViet: document.getElementById("descViet"),
@@ -140,7 +163,13 @@
     resultReview: document.getElementById("resultReview"),
     btnReplay: document.getElementById("btnReplay"),
     btnNextRound: document.getElementById("btnNextRound"),
-    practiceModeBar: document.getElementById("practiceModeBar")
+    practiceModeBar: document.getElementById("practiceModeBar"),
+    progMath: document.getElementById("progMath"),
+    progViet: document.getElementById("progViet"),
+    progEng: document.getElementById("progEng"),
+    roundProgressSummary: document.getElementById("roundProgressSummary"),
+    historyList: document.getElementById("historyList"),
+    btnResetProgress: document.getElementById("btnResetProgress")
   };
 
   function showView(viewEl) {
@@ -158,8 +187,9 @@
   }
 
   function renderGradeTopics() {
-    const meta = window.APP_DATA.curriculumMeta[state.grade];
-    els.selectedGradeLabel.textContent = `Đang chọn: Lớp ${state.grade}`;
+    const meta = window.APP_DATA.curriculumMeta[state.stage];
+    const stageTitle = window.APP_DATA.stageNames[state.stage];
+    els.selectedGradeLabel.textContent = `Đang chọn: ${stageTitle}`;
 
     els.descMath.textContent = meta.math.desc;
     els.descViet.textContent = meta.vietnamese.desc;
@@ -168,11 +198,86 @@
     els.topicsMath.innerHTML = meta.math.topics.map((t) => `<span class="topic-chip">${t}</span>`).join("");
     els.topicsViet.innerHTML = meta.vietnamese.topics.map((t) => `<span class="topic-chip">${t}</span>`).join("");
     els.topicsEng.innerHTML = meta.english.topics.map((t) => `<span class="topic-chip">${t}</span>`).join("");
+
+    if (els.progMath) els.progMath.textContent = `Tiến độ: ${countCompletedRounds(state.stage, "math")}/5 vòng`;
+    if (els.progViet) els.progViet.textContent = `Tiến độ: ${countCompletedRounds(state.stage, "vietnamese")}/5 vòng`;
+    if (els.progEng) els.progEng.textContent = `Tiến độ: ${countCompletedRounds(state.stage, "english")}/5 vòng`;
+  }
+
+  function renderRoundCardsState() {
+    const doneCount = countCompletedRounds(state.stage, state.subject);
+    if (els.roundProgressSummary) {
+      els.roundProgressSummary.textContent =
+        doneCount === 5
+          ? "🏆 Xuất sắc! Bé đã qua cả 5/5 vòng của chặng này!"
+          : `Tiến độ chặng ${state.stage}: ${doneCount}/5 vòng đã hoàn thành`;
+    }
+
+    let foundNext = false;
+    ROUND_ORDER.forEach((mode, idx) => {
+      const card = document.querySelector(`.round-card[data-mode="${mode}"]`);
+      if (!card) return;
+      const btn = card.querySelector(".btn-start-round");
+      const existingBadge = card.querySelector(".round-status-badge");
+      if (existingBadge) existingBadge.remove();
+
+      card.classList.remove("completed", "next-up");
+      const rec = state.progress[getProgressKey(state.stage, state.subject, mode)];
+
+      const badge = document.createElement("div");
+      badge.className = "round-status-badge";
+
+      if (rec && rec.completed) {
+        card.classList.add("completed");
+        badge.classList.add("done");
+        badge.textContent = `✅ Đã hoàn thành • Cao nhất: ${rec.bestScore}/100`;
+        card.insertBefore(badge, card.querySelector("h3"));
+        if (btn) btn.textContent = `🔄 Ôn lại Vòng ${idx + 1}`;
+      } else if (!foundNext) {
+        foundNext = true;
+        card.classList.add("next-up");
+        badge.classList.add("next");
+        badge.textContent = "👉 Vòng tiếp theo";
+        card.insertBefore(badge, card.querySelector("h3"));
+        if (btn) btn.textContent = `Bắt đầu Vòng ${idx + 1}`;
+      } else {
+        if (btn) btn.textContent = `Bắt đầu Vòng ${idx + 1}`;
+      }
+    });
+
+    renderHistory();
+  }
+
+  function renderHistory() {
+    if (!els.historyList) return;
+    const list = state.history.filter(
+      (h) => h.stage === state.stage && h.subject === state.subject
+    );
+    if (list.length === 0) {
+      els.historyList.innerHTML =
+        '<p style="color:#64748b; font-weight:700;">Chưa có lịch sử thi cho môn này. Hãy bắt đầu Vòng 1 nhé!</p>';
+      return;
+    }
+    els.historyList.innerHTML = list
+      .slice(0, 8)
+      .map(
+        (h) => `
+      <div class="history-row">
+        <div>
+          <strong>${escapeHtml(MODE_TITLES[h.mode] || h.mode)}</strong>
+          <span style="color:#64748b; margin-left:8px; font-size:0.84rem;">${escapeHtml(h.date)}</span>
+        </div>
+        <div>
+          <strong>${h.score}/100</strong> • ⏱️ ${escapeHtml(h.time)} • ${"⭐".repeat(Math.max(1, h.stars || 0))}
+        </div>
+      </div>`
+      )
+      .join("");
   }
 
   function openRoundSelector(subject) {
     state.subject = subject;
-    els.roundSelectionPill.textContent = `Lớp ${state.grade} • ${SUBJECT_NAMES[subject]}`;
+    els.roundSelectionPill.textContent = `Chặng ${state.stage} • ${SUBJECT_NAMES[subject]}`;
 
     if (subject === "math") {
       els.roundTitleSorting.textContent = "Sắp Xếp Tăng Dần";
@@ -188,6 +293,7 @@
       els.roundDescFill.textContent = "Điền vần, chữ cái chính tả hoặc từ còn thiếu vào chỗ trống.";
     }
 
+    renderRoundCardsState();
     showView(els.viewRounds);
   }
 
@@ -227,7 +333,7 @@
     stopTimer();
     state.mode = mode;
 
-    const dataset = window.APP_DATA[state.subject][state.grade];
+    const dataset = window.APP_DATA[state.subject][state.stage];
     const game = {
       mode,
       score: 0,
@@ -241,7 +347,7 @@
     };
     state.game = game;
 
-    els.hudTitle.textContent = `Lớp ${state.grade} • ${MODE_TITLES[mode]}`;
+    els.hudTitle.textContent = `Chặng ${state.stage} • ${MODE_TITLES[mode]}`;
     els.hudTimer.textContent = "⏱️ 00:00";
 
     game.timerId = setInterval(() => {
@@ -258,10 +364,10 @@
     };
 
     if (mode === "matching") initMatching(pickItems(dataset.matching, 6));
-    else if (mode === "sorting") initSorting(pickItems(dataset.sorting, 3));
+    else if (mode === "sorting") initSorting(pickItems(dataset.sorting, 2));
     else if (mode === "fillblank") initFillBlank(pickItems(dataset.fillblank, 8));
     else if (mode === "quiz") initQuiz(pickItems(dataset.quiz, 8));
-    else if (mode === "truefalse") initTrueFalse(pickItems(dataset.truefalse, 8));
+    else if (mode === "truefalse") initTrueFalse(pickItems(dataset.truefalse, 6));
   }
 
   // ==========================================
@@ -847,13 +953,39 @@
     }
 
     state.totalStars += starsEarned;
+
+    // Save per-round progress (completed when score >= 60)
+    const pKey = getProgressKey(state.stage, state.subject, state.mode);
+    const prevRec = state.progress[pKey] || { completed: false, bestScore: 0, stars: 0 };
+    const passed = finalScore >= 60;
+    state.progress[pKey] = {
+      completed: prevRec.completed || passed,
+      bestScore: Math.max(prevRec.bestScore, finalScore),
+      stars: Math.max(prevRec.stars, starsEarned),
+      lastPlayed: new Date().toLocaleDateString("vi-VN")
+    };
+
+    const now = new Date();
+    const dateStr = `${now.toLocaleDateString("vi-VN")} ${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
+    state.history.unshift({
+      date: dateStr,
+      stage: state.stage,
+      subject: state.subject,
+      mode: state.mode,
+      score: finalScore,
+      time: formatTime(g.elapsed),
+      stars: starsEarned
+    });
+    if (state.history.length > 20) state.history.length = 20;
+
     saveStats();
     updateHeaderStats();
+    renderGradeTopics();
     sfxWin();
 
     els.resultMedal.textContent = medal;
     els.resultTitle.textContent = title;
-    els.resultSubtitle.textContent = `Lớp ${state.grade} • ${SUBJECT_NAMES[state.subject]} • ${MODE_TITLES[state.mode]}`;
+    els.resultSubtitle.textContent = `Chặng ${state.stage} • ${SUBJECT_NAMES[state.subject]} • ${MODE_TITLES[state.mode]}`;
     els.resScore.textContent = `${finalScore}/100`;
     els.resTime.textContent = formatTime(g.elapsed);
     els.resStars.textContent = `+${starsEarned} ⭐`;
@@ -890,15 +1022,17 @@
   }
 
   // Event Bindings
-  els.gradeGrid.addEventListener("click", (e) => {
-    const btn = e.target.closest(".grade-btn");
-    if (!btn) return;
-    sfxClick();
-    state.grade = Number(btn.dataset.grade);
-    els.gradeGrid.querySelectorAll(".grade-btn").forEach((b) => b.classList.remove("active"));
-    btn.classList.add("active");
-    renderGradeTopics();
-  });
+  if (els.stageGrid) {
+    els.stageGrid.addEventListener("click", (e) => {
+      const btn = e.target.closest(".grade-btn");
+      if (!btn) return;
+      sfxClick();
+      state.stage = Number(btn.dataset.stage);
+      els.stageGrid.querySelectorAll(".grade-btn").forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active");
+      renderGradeTopics();
+    });
+  }
 
   document.querySelectorAll(".btn-subject").forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -927,16 +1061,19 @@
 
   els.btnHome.addEventListener("click", () => {
     stopTimer();
+    renderGradeTopics();
     showView(els.viewHome);
   });
 
   els.btnBackToHome.addEventListener("click", () => {
     sfxClick();
+    renderGradeTopics();
     showView(els.viewHome);
   });
 
   els.btnQuitGame.addEventListener("click", () => {
     stopTimer();
+    renderRoundCardsState();
     showView(els.viewRounds);
   });
 
@@ -947,8 +1084,24 @@
 
   els.btnNextRound.addEventListener("click", () => {
     sfxClick();
+    renderRoundCardsState();
     showView(els.viewRounds);
   });
+
+  if (els.btnResetProgress) {
+    els.btnResetProgress.addEventListener("click", () => {
+      sfxClick();
+      ROUND_ORDER.forEach((m) => {
+        delete state.progress[getProgressKey(state.stage, state.subject, m)];
+      });
+      state.history = state.history.filter(
+        (h) => !(h.stage === state.stage && h.subject === state.subject)
+      );
+      saveStats();
+      renderGradeTopics();
+      renderRoundCardsState();
+    });
+  }
 
   els.btnSound.addEventListener("click", () => {
     state.soundOn = !state.soundOn;
