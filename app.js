@@ -1377,22 +1377,22 @@
 
     showView(els.viewResult);
 
-    // Tự động nhảy sang Game Thưởng 15–20s khi đủ 8 sao & chức năng đang BẬT
+    // Tự động nhảy sang Game Thưởng 10–15s khi đủ 8 sao & chức năng đang BẬT
     if (state.miniGameEnabled && state.totalStars >= 8 && window.MINI_GAMES) {
-      let rewardDur = 15;
-      let speedNote = "⏱️ Trên 9 phút → Thưởng 15 giây chơi!";
+      let rewardDur = 10;
+      let speedNote = "⏱️ Trên 9 phút → Thưởng 10 giây chơi!";
       if (state.starAccumSec <= 420) {
-        rewardDur = 20;
-        speedNote = "⚡ Dưới 7 phút → Thưởng 20 giây (Nối Điểm Màu)!";
+        rewardDur = 15;
+        speedNote = "⚡ Dưới 7 phút → Thưởng 15 giây (Nối Điểm Màu)!";
       } else if (state.starAccumSec <= 540) {
-        rewardDur = 18;
-        speedNote = "🌟 Từ 7–9 phút → Thưởng 18 giây chơi!";
+        rewardDur = 13;
+        speedNote = "🌟 Từ 7–9 phút → Thưởng 13 giây chơi!";
       }
 
       state.totalStars -= 8;
       state.starAccumSec = 0;
       let nextGame;
-      if (rewardDur === 20) {
+      if (rewardDur === 15) {
         nextGame = "flow";
       } else {
         nextGame = state.lastMiniType === "catch" ? "mole" : "catch";
@@ -1599,6 +1599,16 @@
     }
   }
 
+  function returnFromMiniGame() {
+    renderGradeTopics();
+    if (state.subject === "speaking") {
+      showView(els.viewHome);
+    } else {
+      renderRoundCardsState();
+      showView(els.viewRounds);
+    }
+  }
+
   function launchAutoMiniGame(gameType, durationSec, bannerText) {
     if (!window.MINI_GAMES || !miniGameArena) return;
     if (miniBonusBanner) miniBonusBanner.textContent = bannerText;
@@ -1614,10 +1624,7 @@
         saveStats();
         return state.miniBest[key];
       },
-      onBackHome: () => {
-        renderGradeTopics();
-        showView(els.viewHome);
-      }
+      onBackHome: returnFromMiniGame
     };
 
     if (gameType === "catch") {
@@ -1642,8 +1649,7 @@
     btnBackFromMini.addEventListener("click", () => {
       sfxClick();
       if (window.MINI_GAMES) window.MINI_GAMES.stopActiveMiniGame();
-      renderGradeTopics();
-      showView(els.viewHome);
+      returnFromMiniGame();
     });
   }
 
