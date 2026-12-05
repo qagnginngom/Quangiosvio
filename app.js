@@ -4,7 +4,8 @@
   const SUBJECT_NAMES = {
     math: "Môn Toán (Violympic)",
     vietnamese: "Môn Tiếng Việt (Trạng Nguyên)",
-    english: "Môn Tiếng Anh (IOE)"
+    english: "Môn Tiếng Anh (IOE)",
+    speaking: "Luyện Nói Tiếng Anh (Speaking)"
   };
 
   const MODE_TITLES = {
@@ -12,7 +13,8 @@
     sorting: "Vòng 2: Sắp Xếp Thông Minh",
     fillblank: "Vòng 3: Vượt Chướng Ngại Vật",
     quiz: "Vòng 4: Đỉnh Núi Trí Tuệ",
-    truefalse: "Vòng 5: Đấu Trường Tốc Độ"
+    truefalse: "Vòng 5: Đấu Trường Tốc Độ",
+    speaking: "Luyện Nói & Chấm Phát Âm"
   };
 
   const ROUND_ORDER = ["matching", "sorting", "fillblank", "quiz", "truefalse"];
@@ -24,8 +26,12 @@
     mode: "matching",
     practiceMode: "exam",
     soundOn: true,
+    miniGameEnabled: true,
     totalStars: 0,
     bestStreak: 0,
+    starAccumSec: 0,
+    lastMiniType: "mole",
+    miniBest: { catch: 0, mole: 0, flow: 0 },
     progress: {},
     history: [],
     game: null
@@ -38,6 +44,12 @@
       if (typeof saved.totalStars === "number") state.totalStars = saved.totalStars;
       if (typeof saved.bestStreak === "number") state.bestStreak = saved.bestStreak;
       if (typeof saved.soundOn === "boolean") state.soundOn = saved.soundOn;
+      if (typeof saved.miniGameEnabled === "boolean") state.miniGameEnabled = saved.miniGameEnabled;
+      if (typeof saved.starAccumSec === "number") state.starAccumSec = saved.starAccumSec;
+      if (typeof saved.lastMiniType === "string") state.lastMiniType = saved.lastMiniType;
+      if (saved.miniBest && typeof saved.miniBest === "object") {
+        state.miniBest = { ...state.miniBest, ...saved.miniBest };
+      }
 
       const prog = JSON.parse(localStorage.getItem("dtth_progress_v1") || "{}");
       if (prog && typeof prog === "object") state.progress = prog;
@@ -56,7 +68,11 @@
         JSON.stringify({
           totalStars: state.totalStars,
           bestStreak: state.bestStreak,
-          soundOn: state.soundOn
+          soundOn: state.soundOn,
+          miniGameEnabled: state.miniGameEnabled,
+          starAccumSec: state.starAccumSec,
+          lastMiniType: state.lastMiniType,
+          miniBest: state.miniBest
         })
       );
       localStorage.setItem("dtth_progress_v1", JSON.stringify(state.progress));
@@ -130,6 +146,8 @@
     viewRounds: document.getElementById("viewRounds"),
     viewGame: document.getElementById("viewGame"),
     viewResult: document.getElementById("viewResult"),
+    viewMiniGame: document.getElementById("viewMiniGame"),
+    btnToggleMiniGame: document.getElementById("btnToggleMiniGame"),
     totalStars: document.getElementById("totalStars"),
     bestStreak: document.getElementById("bestStreak"),
     btnSound: document.getElementById("btnSound"),
@@ -167,15 +185,17 @@
     progMath: document.getElementById("progMath"),
     progViet: document.getElementById("progViet"),
     progEng: document.getElementById("progEng"),
+    progSpeak: document.getElementById("progSpeak"),
+    topicsSpeak: document.getElementById("topicsSpeak"),
     roundProgressSummary: document.getElementById("roundProgressSummary"),
     historyList: document.getElementById("historyList"),
     btnResetProgress: document.getElementById("btnResetProgress")
   };
 
   function showView(viewEl) {
-    [els.viewHome, els.viewRounds, els.viewGame, els.viewResult].forEach((v) =>
-      v.classList.remove("active")
-    );
+    [els.viewHome, els.viewRounds, els.viewGame, els.viewResult, els.viewMiniGame].forEach((v) => {
+      if (v) v.classList.remove("active");
+    });
     viewEl.classList.add("active");
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
@@ -184,6 +204,11 @@
     els.totalStars.textContent = state.totalStars;
     els.bestStreak.textContent = state.bestStreak;
     els.btnSound.textContent = state.soundOn ? "🔊" : "🔇";
+    if (els.btnToggleMiniGame) {
+      els.btnToggleMiniGame.classList.toggle("on", state.miniGameEnabled);
+      els.btnToggleMiniGame.classList.toggle("off", !state.miniGameEnabled);
+      els.btnToggleMiniGame.textContent = state.miniGameEnabled ? "🎮 Game: BẬT" : "🎮 Game: TẮT";
+    }
   }
 
   function renderGradeTopics() {
@@ -202,6 +227,17 @@
     if (els.progMath) els.progMath.textContent = `Tiến độ: ${countCompletedRounds(state.stage, "math")}/5 vòng`;
     if (els.progViet) els.progViet.textContent = `Tiến độ: ${countCompletedRounds(state.stage, "vietnamese")}/5 vòng`;
     if (els.progEng) els.progEng.textContent = `Tiến độ: ${countCompletedRounds(state.stage, "english")}/5 vòng`;
+
+    const speakRec = state.progress[getProgressKey(state.stage, "speaking", "speaking")];
+    if (els.progSpeak) {
+      els.progSpeak.textContent = speakRec && speakRec.completed
+        ? `✅ Đã hoàn thành (${speakRec.bestScore}/100)`
+        : "Tiến độ: 0/1 chặng";
+    }
+    if (els.topicsSpeak && window.APP_DATA.speaking && window.APP_DATA.speaking[state.stage]) {
+      const sampleWords = window.APP_DATA.speaking[state.stage].slice(0, 4).map((s) => s.text);
+      els.topicsSpeak.innerHTML = sampleWords.map((w) => `<span class="topic-chip">${escapeHtml(w)}</span>`).join("");
+    }
   }
 
   function renderRoundCardsState() {
@@ -277,6 +313,10 @@
 
   function openRoundSelector(subject) {
     state.subject = subject;
+    if (subject === "speaking") {
+      startSpeaking();
+      return;
+    }
     els.roundSelectionPill.textContent = `Chặng ${state.stage} • ${SUBJECT_NAMES[subject]}`;
 
     if (subject === "math") {
@@ -311,6 +351,15 @@
     const m = String(Math.floor(sec / 60)).padStart(2, "0");
     const s = String(sec % 60).padStart(2, "0");
     return `${m}:${s}`;
+  }
+
+  let autoJumpTimerId = null;
+  let persistentMicStream = null;
+  function releaseMicStream() {
+    if (persistentMicStream) {
+      persistentMicStream.getTracks().forEach((t) => t.stop());
+      persistentMicStream = null;
+    }
   }
 
   function stopTimer() {
@@ -356,6 +405,25 @@
     }, 1000);
 
     showView(els.viewGame);
+
+    // Nếu là môn Toán và bé đã qua vòng này rồi -> dùng bộ tự sinh đề mới không giới hạn!
+    const prevRec = state.progress[getProgressKey(state.stage, state.subject, mode)];
+    const useAutoGen =
+      state.subject === "math" &&
+      prevRec &&
+      prevRec.completed &&
+      typeof window.APP_DATA.generateMathRound === "function";
+
+    if (useAutoGen) {
+      els.hudTitle.innerHTML = `Chặng ${state.stage} • ${MODE_TITLES[mode]} <span class="auto-gen-badge">⚡ Đề tự sinh mới</span>`;
+      const genData = window.APP_DATA.generateMathRound(state.stage, mode);
+      if (mode === "matching") initMatching(genData);
+      else if (mode === "sorting") initSorting(genData);
+      else if (mode === "fillblank") initFillBlank(genData);
+      else if (mode === "quiz") initQuiz(genData);
+      else if (mode === "truefalse") initTrueFalse(genData);
+      return;
+    }
 
     const isFull = state.practiceMode === "full";
     const pickItems = (arr, examCount) => {
@@ -928,9 +996,290 @@
     });
   }
 
+  // ==========================================
+  // MODE 6: SPEAKING (Luyện nói & Chấm phát âm)
+  // ==========================================
+  function normalizeSpeech(str) {
+    return String(str || "")
+      .toLowerCase()
+      .replace(/[^\w\s']/g, "")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
+  function evaluateSpeech(targetItem, spokenAlternatives) {
+    const targetNorm = normalizeSpeech(targetItem.text);
+    const targetWords = targetNorm.split(" ").filter(Boolean);
+
+    let bestScore = 0;
+    let bestSpoken = spokenAlternatives[0] || "";
+
+    for (const alt of spokenAlternatives) {
+      const spokenNorm = normalizeSpeech(alt);
+      if (!spokenNorm) continue;
+
+      if (spokenNorm === targetNorm) {
+        return { passed: true, score: 100, spoken: alt };
+      }
+
+      if (Array.isArray(targetItem.acceptWords)) {
+        const matchedPrefix = targetItem.acceptWords.some((prefix) =>
+          spokenNorm.includes(normalizeSpeech(prefix))
+        );
+        if (matchedPrefix) return { passed: true, score: 90, spoken: alt };
+      }
+
+      const spokenWords = spokenNorm.split(" ");
+      let matchCount = 0;
+      targetWords.forEach((tw) => {
+        if (spokenWords.includes(tw)) matchCount++;
+      });
+
+      const wordRatio = targetWords.length > 0 ? matchCount / targetWords.length : 0;
+      const pct = Math.round(wordRatio * 100);
+      if (pct > bestScore) {
+        bestScore = pct;
+        bestSpoken = alt;
+      }
+    }
+
+    return {
+      passed: bestScore >= 70,
+      score: bestScore,
+      spoken: bestSpoken
+    };
+  }
+
+  function startSpeaking() {
+    stopTimer();
+    state.mode = "speaking";
+    const list = (window.APP_DATA.speaking && window.APP_DATA.speaking[state.stage]) || [];
+    const game = {
+      mode: "speaking",
+      items: list.slice(),
+      currentIdx: 0,
+      score: 0,
+      hearts: 3,
+      streak: 0,
+      elapsed: 0,
+      completedSteps: 0,
+      totalSteps: list.length,
+      mistakes: [],
+      passedCurrent: false,
+      lastAudioUrl: null,
+      timerId: null
+    };
+    state.game = game;
+
+    els.hudTitle.textContent = `Chặng ${state.stage} • 🎤 Luyện Nói Tiếng Anh`;
+    els.hudTimer.textContent = "⏱️ 00:00";
+    game.timerId = setInterval(() => {
+      game.elapsed += 1;
+      els.hudTimer.textContent = `⏱️ ${formatTime(game.elapsed)}`;
+    }, 1000);
+
+    updateHud();
+    showView(els.viewGame);
+    renderSpeaking();
+  }
+
+  function renderSpeaking() {
+    const g = state.game;
+    const item = g.items[g.currentIdx];
+    const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+
+    els.arenaCard.innerHTML = `
+      <div class="arena-instruction">
+        <span>Bài nói ${g.currentIdx + 1}/${g.totalSteps} (Từ cơ bản đến nâng cao)</span>
+        <span>${g.passedCurrent ? "✅ Đã đạt bài này!" : "🎤 Đọc đạt ≥ 70% để qua từ tiếp"}</span>
+      </div>
+
+      <div class="speak-box">
+        <span class="speak-level-tag">${escapeHtml(item.level || "Luyện nói")}</span>
+        <div class="speak-word">${escapeHtml(item.text)}</div>
+        <div class="speak-meaning">Nghĩa: ${escapeHtml(item.meaning)}</div>
+
+        <div class="speak-controls">
+          <button class="btn-secondary" id="btnListenSample" type="button">🔊 Nghe mẫu</button>
+          <button class="btn-secondary" id="btnListenSlow" type="button">🐢 Đọc chậm</button>
+          <button class="btn-mic" id="btnRecordMic" type="button">🎤 Bấm để nói</button>
+        </div>
+
+        <div id="speakPlaybackWrap" style="margin-top:12px; display:${g.lastAudioUrl ? "block" : "none"};">
+          <button class="btn-speak" id="btnPlayMyVoice" type="button">▶️ Nghe lại giọng của bé</button>
+        </div>
+
+        <div class="speak-transcript" id="speakStatus">
+          ${
+            SpeechRec
+              ? "Nhấn <strong>🔊 Nghe mẫu</strong> rồi nhấn <strong>🎤 Bấm để nói</strong> để ghi âm."
+              : "⚠️ Trình duyệt này không hỗ trợ chấm phát âm tự động. Bạn hãy dùng Chrome/Edge/Safari, hoặc bấm 'Qua từ tiếp' bên dưới."
+          }
+        </div>
+      </div>
+
+      <div id="speakFeedback"></div>
+
+      <div style="display:flex; justify-content:space-between; flex-wrap:wrap; gap:12px; margin-top:14px;">
+        <button class="btn-secondary" id="btnSkipSpeak" type="button">Bỏ qua / Qua từ khác</button>
+        <button class="btn-primary" id="btnNextSpeak" type="button" ${g.passedCurrent ? "" : "disabled"}>
+          ${g.currentIdx + 1 >= g.totalSteps ? "Hoàn thành bài nói 🏆" : "Đạt rồi! Qua từ tiếp →"}
+        </button>
+      </div>
+    `;
+
+    document.getElementById("btnListenSample").addEventListener("click", () => speakEnglish(item.text));
+    document.getElementById("btnListenSlow").addEventListener("click", () => {
+      if (!("speechSynthesis" in window)) return;
+      window.speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(item.text);
+      u.lang = "en-US";
+      u.rate = 0.62;
+      window.speechSynthesis.speak(u);
+    });
+
+    if (g.lastAudioUrl) {
+      const playBtn = document.getElementById("btnPlayMyVoice");
+      if (playBtn) {
+        playBtn.addEventListener("click", () => {
+          new Audio(g.lastAudioUrl).play().catch(() => {});
+        });
+      }
+    }
+
+    const btnMic = document.getElementById("btnRecordMic");
+    const statusBox = document.getElementById("speakStatus");
+    const fbBox = document.getElementById("speakFeedback");
+    const btnNext = document.getElementById("btnNextSpeak");
+
+    btnMic.addEventListener("click", async () => {
+      if (!SpeechRec) {
+        statusBox.innerHTML = "❌ Trình duyệt không hỗ trợ nhận diện giọng nói. Hãy mở bằng <strong>Google Chrome</strong> hoặc <strong>Safari</strong>.";
+        return;
+      }
+
+      // Ghi âm lại giọng bé (MediaRecorder) dùng chung 1 luồng mic để không bị hỏi quyền lại
+      let mediaRecorder = null;
+      let audioChunks = [];
+      try {
+        if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+          const hasLiveTrack =
+            persistentMicStream &&
+            persistentMicStream.getTracks().some((t) => t.readyState === "live");
+          if (!hasLiveTrack) {
+            persistentMicStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+          }
+          mediaRecorder = new MediaRecorder(persistentMicStream);
+          mediaRecorder.ondataavailable = (ev) => {
+            if (ev.data.size > 0) audioChunks.push(ev.data);
+          };
+          mediaRecorder.onstop = () => {
+            if (audioChunks.length > 0) {
+              const blob = new Blob(audioChunks, { type: "audio/webm" });
+              g.lastAudioUrl = URL.createObjectURL(blob);
+              const wrap = document.getElementById("speakPlaybackWrap");
+              if (wrap) {
+                wrap.style.display = "block";
+                const pb = document.getElementById("btnPlayMyVoice");
+                if (pb) pb.onclick = () => new Audio(g.lastAudioUrl).play().catch(() => {});
+              }
+            }
+          };
+          mediaRecorder.start();
+        }
+      } catch (_) {}
+
+      const rec = new SpeechRec();
+      rec.lang = "en-US";
+      rec.interimResults = false;
+      rec.maxAlternatives = 3;
+
+      btnMic.classList.add("recording");
+      btnMic.textContent = "🎙️ Đang nghe bé nói...";
+      btnMic.disabled = true;
+      statusBox.textContent = "Hãy đọc to và rõ ràng từ/câu Tiếng Anh ở trên nhé!";
+
+      rec.onresult = (event) => {
+        const alts = [];
+        for (let i = 0; i < event.results[0].length; i++) {
+          alts.push(event.results[0][i].transcript);
+        }
+        const res = evaluateSpeech(item, alts);
+        statusBox.innerHTML = `Bé vừa đọc: <strong>"${escapeHtml(res.spoken)}"</strong> (Độ chính xác: <strong>${res.score}%</strong>)`;
+
+        if (res.passed) {
+          sfxCorrect();
+          if (!g.passedCurrent) {
+            g.passedCurrent = true;
+            g.completedSteps += 1;
+            g.score += Math.round(100 / g.totalSteps);
+            g.streak += 1;
+            if (g.streak > state.bestStreak) state.bestStreak = g.streak;
+            updateHud();
+          }
+          btnNext.disabled = false;
+          fbBox.innerHTML = `
+            <div class="feedback-banner ok">
+              <span>🎉 Tuyệt vời! Bé phát âm đạt yêu cầu rồi! Bấm nút màu xanh để qua từ tiếp theo.</span>
+            </div>`;
+        } else {
+          sfxWrong();
+          g.streak = 0;
+          fbBox.innerHTML = `
+            <div class="feedback-banner err">
+              <span>💡 Chưa đạt (cần ≥ 70%). Bé bấm <strong>🔊 Nghe mẫu</strong> rồi đọc lại nhé!</span>
+            </div>`;
+        }
+      };
+
+      rec.onerror = (err) => {
+        statusBox.innerHTML = `⚠️ Không nghe rõ (${escapeHtml(err.error)}). Bé kiểm tra micro và thử bấm nói lại nhé!`;
+      };
+
+      rec.onend = () => {
+        btnMic.classList.remove("recording");
+        btnMic.textContent = "🎤 Bấm để nói lại";
+        btnMic.disabled = false;
+        if (mediaRecorder && mediaRecorder.state === "recording") {
+          try { mediaRecorder.stop(); } catch (_) {}
+        }
+      };
+
+      rec.start();
+    });
+
+    const goNext = (skipped) => {
+      if (skipped && !g.passedCurrent) {
+        g.mistakes.push({ q: `Từ chưa nói đạt: "${item.text}"`, correct: item.meaning });
+        g.completedSteps += 1;
+        updateHud();
+      }
+      if (g.currentIdx + 1 >= g.totalSteps) {
+        finishGame();
+      } else {
+        g.currentIdx += 1;
+        g.passedCurrent = false;
+        g.lastAudioUrl = null;
+        renderSpeaking();
+      }
+    };
+
+    btnNext.addEventListener("click", () => {
+      if (!g.passedCurrent) return;
+      sfxClick();
+      goNext(false);
+    });
+
+    document.getElementById("btnSkipSpeak").addEventListener("click", () => {
+      sfxClick();
+      goNext(true);
+    });
+  }
+
   // Finish Game & Summary
   function finishGame() {
     stopTimer();
+    releaseMicStream();
     const g = state.game;
     const finalScore = Math.min(100, g.score);
 
@@ -952,7 +1301,12 @@
       title = "Hoàn thành vòng thi!";
     }
 
-    state.totalStars += starsEarned;
+    const speedBonus = finalScore >= 80 && g.elapsed < 240 ? 1 : 0;
+    const totalEarned = starsEarned + speedBonus;
+    state.totalStars += totalEarned;
+    if (totalEarned > 0) {
+      state.starAccumSec += g.elapsed;
+    }
 
     // Save per-round progress (completed when score >= 60)
     const pKey = getProgressKey(state.stage, state.subject, state.mode);
@@ -983,12 +1337,24 @@
     renderGradeTopics();
     sfxWin();
 
+    if (typeof reportHistoryToSheet === "function") {
+      reportHistoryToSheet({
+        stage: state.stage,
+        subject: SUBJECT_NAMES[state.subject] || state.subject,
+        mode: MODE_TITLES[state.mode] || state.mode,
+        score: finalScore,
+        elapsedText: formatTime(g.elapsed)
+      });
+    }
+
     els.resultMedal.textContent = medal;
     els.resultTitle.textContent = title;
     els.resultSubtitle.textContent = `Chặng ${state.stage} • ${SUBJECT_NAMES[state.subject]} • ${MODE_TITLES[state.mode]}`;
     els.resScore.textContent = `${finalScore}/100`;
     els.resTime.textContent = formatTime(g.elapsed);
-    els.resStars.textContent = `+${starsEarned} ⭐`;
+    els.resStars.textContent = speedBonus
+      ? `+${totalEarned} ⭐ (gồm +1⚡)`
+      : `+${totalEarned} ⭐`;
 
     if (g.mistakes.length > 0) {
       els.resultReview.innerHTML =
@@ -1010,6 +1376,43 @@
     }
 
     showView(els.viewResult);
+
+    // Tự động nhảy sang Game Thưởng 15–20s khi đủ 8 sao & chức năng đang BẬT
+    if (state.miniGameEnabled && state.totalStars >= 8 && window.MINI_GAMES) {
+      let rewardDur = 15;
+      let speedNote = "⏱️ Trên 9 phút → Thưởng 15 giây chơi!";
+      if (state.starAccumSec <= 420) {
+        rewardDur = 20;
+        speedNote = "⚡ Dưới 7 phút → Thưởng 20 giây (Nối Điểm Màu)!";
+      } else if (state.starAccumSec <= 540) {
+        rewardDur = 18;
+        speedNote = "🌟 Từ 7–9 phút → Thưởng 18 giây chơi!";
+      }
+
+      state.totalStars -= 8;
+      state.starAccumSec = 0;
+      let nextGame;
+      if (rewardDur === 20) {
+        nextGame = "flow";
+      } else {
+        nextGame = state.lastMiniType === "catch" ? "mole" : "catch";
+        state.lastMiniType = nextGame;
+      }
+      saveStats();
+      updateHeaderStats();
+
+      const autoNote = document.createElement("div");
+      autoNote.className = "feedback-banner ok";
+      autoNote.style.marginTop = "12px";
+      autoNote.style.justifyContent = "center";
+      autoNote.innerHTML = `🎮 Đủ 8 ⭐ rồi! Tự động mở Game Thưởng (${rewardDur}s) ngay sau 2 giây...`;
+      els.resultReview.prepend(autoNote);
+
+      autoJumpTimerId = setTimeout(() => {
+        autoJumpTimerId = null;
+        launchAutoMiniGame(nextGame, rewardDur, speedNote);
+      }, 1800);
+    }
   }
 
   function escapeHtml(str) {
@@ -1060,7 +1463,10 @@
   }
 
   els.btnHome.addEventListener("click", () => {
+    clearAutoJump();
     stopTimer();
+    releaseMicStream();
+    if (window.MINI_GAMES) window.MINI_GAMES.stopActiveMiniGame();
     renderGradeTopics();
     showView(els.viewHome);
   });
@@ -1073,17 +1479,34 @@
 
   els.btnQuitGame.addEventListener("click", () => {
     stopTimer();
+    releaseMicStream();
+    if (state.subject === "speaking") {
+      renderGradeTopics();
+      showView(els.viewHome);
+      return;
+    }
     renderRoundCardsState();
     showView(els.viewRounds);
   });
 
   els.btnReplay.addEventListener("click", () => {
+    clearAutoJump();
     sfxClick();
-    startGame(state.mode);
+    if (state.subject === "speaking") {
+      startSpeaking();
+    } else {
+      startGame(state.mode);
+    }
   });
 
   els.btnNextRound.addEventListener("click", () => {
+    clearAutoJump();
     sfxClick();
+    if (state.subject === "speaking") {
+      renderGradeTopics();
+      showView(els.viewHome);
+      return;
+    }
     renderRoundCardsState();
     showView(els.viewRounds);
   });
@@ -1109,6 +1532,209 @@
     updateHeaderStats();
     if (state.soundOn) sfxClick();
   });
+
+  // PWA Install App & Service Worker
+  const btnInstallApp = document.getElementById("btnInstallApp");
+  const installModal = document.getElementById("installModal");
+  const btnCloseInstallModal = document.getElementById("btnCloseInstallModal");
+  let deferredPrompt = null;
+
+  const isStandalone =
+    window.matchMedia("(display-mode: standalone)").matches ||
+    window.navigator.standalone === true;
+  if (isStandalone && btnInstallApp) {
+    btnInstallApp.style.display = "none";
+  }
+
+  window.addEventListener("beforeinstallprompt", (e) => {
+    e.preventDefault();
+    deferredPrompt = e;
+    if (btnInstallApp) btnInstallApp.style.display = "inline-flex";
+  });
+
+  window.addEventListener("appinstalled", () => {
+    deferredPrompt = null;
+    if (btnInstallApp) btnInstallApp.style.display = "none";
+  });
+
+  if (btnInstallApp) {
+    btnInstallApp.addEventListener("click", async () => {
+      sfxClick();
+      if (deferredPrompt) {
+        deferredPrompt.prompt();
+        const choice = await deferredPrompt.userChoice;
+        if (choice && choice.outcome === "accepted") {
+          btnInstallApp.style.display = "none";
+        }
+        deferredPrompt = null;
+      } else if (installModal) {
+        installModal.hidden = false;
+      }
+    });
+  }
+
+  if (btnCloseInstallModal && installModal) {
+    btnCloseInstallModal.addEventListener("click", () => {
+      sfxClick();
+      installModal.hidden = true;
+    });
+    installModal.addEventListener("click", (e) => {
+      if (e.target === installModal) installModal.hidden = true;
+    });
+  }
+
+  if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
+    navigator.serviceWorker.register("./sw.js").catch(() => {});
+  }
+
+  // Auto Mini-Game Reward (15-20s) + Toggle ON/OFF
+  const miniBonusBanner = document.getElementById("miniBonusBanner");
+  const miniGameArena = document.getElementById("miniGameArena");
+  const btnBackFromMini = document.getElementById("btnBackFromMini");
+
+  function clearAutoJump() {
+    if (autoJumpTimerId) {
+      clearTimeout(autoJumpTimerId);
+      autoJumpTimerId = null;
+    }
+  }
+
+  function launchAutoMiniGame(gameType, durationSec, bannerText) {
+    if (!window.MINI_GAMES || !miniGameArena) return;
+    if (miniBonusBanner) miniBonusBanner.textContent = bannerText;
+    showView(els.viewMiniGame);
+
+    const hooks = {
+      duration: durationSec,
+      sfxCorrect,
+      sfxWrong,
+      sfxWin,
+      onFinish: (key, sc) => {
+        state.miniBest[key] = Math.max(state.miniBest[key] || 0, sc);
+        saveStats();
+        return state.miniBest[key];
+      },
+      onBackHome: () => {
+        renderGradeTopics();
+        showView(els.viewHome);
+      }
+    };
+
+    if (gameType === "catch") {
+      window.MINI_GAMES.startCatchStars(miniGameArena, hooks);
+    } else if (gameType === "flow") {
+      window.MINI_GAMES.startFlowConnect(miniGameArena, hooks);
+    } else {
+      window.MINI_GAMES.startWhackAMole(miniGameArena, hooks);
+    }
+  }
+
+  if (els.btnToggleMiniGame) {
+    els.btnToggleMiniGame.addEventListener("click", () => {
+      sfxClick();
+      state.miniGameEnabled = !state.miniGameEnabled;
+      saveStats();
+      updateHeaderStats();
+    });
+  }
+
+  if (btnBackFromMini) {
+    btnBackFromMini.addEventListener("click", () => {
+      sfxClick();
+      if (window.MINI_GAMES) window.MINI_GAMES.stopActiveMiniGame();
+      renderGradeTopics();
+      showView(els.viewHome);
+    });
+  }
+
+  // ==========================================
+  // GOOGLE SHEETS TRACKER (Nhịp tim 30s + Lịch sử + Thiết bị + IP)
+  // Dán link Web App Google Apps Script vào dấu ngoặc kép bên dưới:
+  // ==========================================
+  const TRACKER_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbzcNO9VmHymCXaFmKmY7_4aTR8t9rKsZMfXQI7Xi9blogY5IyHIW-paYIZTgcNLdVcBMw/exec";
+
+  function getDeviceId() {
+    try {
+      let id = localStorage.getItem("dtth_device_id");
+      if (!id) {
+        id = "DEV-" + Math.random().toString(36).slice(2, 8).toUpperCase();
+        localStorage.setItem("dtth_device_id", id);
+      }
+      return id;
+    } catch (_) {
+      return "DEV-TEMP";
+    }
+  }
+
+  function detectDeviceName() {
+    const ua = navigator.userAgent || "";
+    if (/iPhone/i.test(ua)) return "iPhone (Safari/Web)";
+    if (/iPad/i.test(ua)) return "iPad";
+    if (/Android/i.test(ua)) return "Điện thoại Android";
+    if (/Windows/i.test(ua)) return "Máy tính Windows";
+    if (/Mac/i.test(ua)) return "Máy tính Mac";
+    return "Trình duyệt Web";
+  }
+
+  let cachedPublicIp = "Đang lấy...";
+  if (TRACKER_SCRIPT_URL) {
+    fetch("https://api.ipify.org?format=json")
+      .then((r) => r.json())
+      .then((d) => {
+        if (d && d.ip) cachedPublicIp = d.ip;
+      })
+      .catch(() => {
+        cachedPublicIp = "Không rõ / Offline";
+      });
+  }
+
+  function postToTracker(payload) {
+    if (!TRACKER_SCRIPT_URL) return;
+    try {
+      fetch(TRACKER_SCRIPT_URL, {
+        method: "POST",
+        mode: "no-cors",
+        headers: { "Content-Type": "text/plain;charset=utf-8" },
+        body: JSON.stringify(payload)
+      }).catch(() => {});
+    } catch (_) {}
+  }
+
+  function sendHeartbeat() {
+    if (!TRACKER_SCRIPT_URL) return;
+    const curActivity = state.game
+      ? `Đang làm Chặng ${state.stage} (${SUBJECT_NAMES[state.subject]})`
+      : `Đang ở Trang chủ (Chặng ${state.stage})`;
+    postToTracker({
+      action: "heartbeat",
+      deviceId: getDeviceId(),
+      userName: "Bé Lớp 1",
+      device: detectDeviceName(),
+      ip: cachedPublicIp,
+      activity: curActivity
+    });
+  }
+
+  function reportHistoryToSheet(info) {
+    if (!TRACKER_SCRIPT_URL) return;
+    postToTracker({
+      action: "history",
+      deviceId: getDeviceId(),
+      userName: "Bé Lớp 1",
+      device: detectDeviceName(),
+      ip: cachedPublicIp,
+      stage: info.stage,
+      subject: info.subject,
+      mode: info.mode,
+      score: info.score,
+      elapsedText: info.elapsedText
+    });
+  }
+
+  if (TRACKER_SCRIPT_URL) {
+    setTimeout(sendHeartbeat, 1500);
+    setInterval(sendHeartbeat, 30000);
+  }
 
   // Init
   loadStats();
